@@ -9,6 +9,7 @@
 int main(void)
 {
     int choice;
+    student_load_data();
 
     do
     {

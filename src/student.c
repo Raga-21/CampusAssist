@@ -464,10 +464,11 @@ void student_delete(void)
         printf("Student not found!\n");
         return;
     }
+root = delete_student_node(root, id);
 
-    root = delete_student_node(root, id);
+student_save_data();
 
-    printf("\nStudent deleted successfully!\n");
+printf("\nStudent deleted successfully!\n");
 }
 
 /* Sorting by name */
