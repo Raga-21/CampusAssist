@@ -19,5 +19,10 @@ void library_delete_book(void);
 void library_search_book(void);
 void library_display_books(void);
 void library_issue_book(void);
+void library_return_book(void);
+
+/* Optional shared helpers if other modules need them (coordinate with team first) */
+Book *library_find_book_by_id(int book_id);
+void library_free_all(void);
 
 #endif
