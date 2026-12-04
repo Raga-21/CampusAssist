@@ -28,8 +28,11 @@ typedef struct Complaint {
 void complaint_menu(void);
 void complaint_register(void);
 void complaint_display_all(void);
+void save_complaints(void);
+void load_complaints(void);
 void complaint_search(void);
 void complaint_update_status(void);
 void complaint_process_next(void);
+void complaint_free_all(void);
 
 #endif
