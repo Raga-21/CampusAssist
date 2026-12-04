@@ -11,34 +11,51 @@ static long nextArrivalSequence = 1;
 
 static bool dataLoaded = false;
 
-/* Save pending reservations */
-static void reservation_save_data(void)
+/* --------------------------------------------------
+   SAVE RESERVATIONS
+-------------------------------------------------- */
+
+static bool reservation_save_data(void)
 {
     FILE *file = fopen("data/reservations.txt", "w");
 
     if (file == NULL)
     {
-        printf("Error saving reservations!\n");
-        return;
+        printf("Error opening reservation file for saving!\n");
+        return false;
     }
 
     Reservation *current = front;
+    bool success = true;
 
     while (current != NULL)
     {
-        fprintf(file, "%d|%d|%d|%ld\n",
-                current->reservationID,
-                current->studentID,
-                current->bookID,
-                current->arrivalSequence);
+        if (fprintf(file, "%d|%d|%d|%ld\n",
+                    current->reservationID,
+                    current->studentID,
+                    current->bookID,
+                    current->arrivalSequence) < 0)
+        {
+            success = false;
+            break;
+        }
 
         current = current->next;
     }
 
-    fclose(file);
+    if (fclose(file) != 0)
+        success = false;
+
+    if (!success)
+        printf("Error writing reservation data!\n");
+
+    return success;
 }
 
-/* Load pending reservations */
+/* --------------------------------------------------
+   LOAD RESERVATIONS
+-------------------------------------------------- */
+
 static void reservation_load_data(void)
 {
     FILE *file = fopen("data/reservations.txt", "r");
@@ -47,12 +64,11 @@ static void reservation_load_data(void)
         return;
 
     char line[128];
-    int id, studentID, bookID, consumed;
-    long sequence;
 
     while (fgets(line, sizeof(line), file) != NULL)
     {
-        consumed = 0;
+        int id, studentID, bookID, consumed = 0;
+        long sequence;
 
         if (sscanf(line, "%d|%d|%d|%ld%n",
                    &id, &studentID, &bookID,
@@ -73,10 +89,32 @@ static void reservation_load_data(void)
             library_find_book_by_id(bookID) == NULL)
             continue;
 
+        bool duplicate = false;
+        Reservation *check = front;
+
+        while (check != NULL)
+        {
+            if (check->reservationID == id ||
+                (check->studentID == studentID &&
+                 check->bookID == bookID))
+            {
+                duplicate = true;
+                break;
+            }
+
+            check = check->next;
+        }
+
+        if (duplicate)
+            continue;
+
         Reservation *newNode = malloc(sizeof(Reservation));
 
         if (newNode == NULL)
+        {
+            printf("Memory allocation failed while loading reservations!\n");
             break;
+        }
 
         newNode->reservationID = id;
         newNode->studentID = studentID;
@@ -84,12 +122,32 @@ static void reservation_load_data(void)
         newNode->arrivalSequence = sequence;
         newNode->next = NULL;
 
-        if (rear == NULL)
-            front = rear = newNode;
+        /* Insert according to arrival sequence */
+        if (front == NULL || sequence < front->arrivalSequence)
+        {
+            newNode->next = front;
+            front = newNode;
+
+            if (rear == NULL)
+                rear = newNode;
+        }
         else
         {
-            rear->next = newNode;
-            rear = newNode;
+            Reservation *previous = NULL;
+            Reservation *current = front;
+
+            while (current != NULL &&
+                   current->arrivalSequence <= sequence)
+            {
+                previous = current;
+                current = current->next;
+            }
+
+            newNode->next = current;
+            previous->next = newNode;
+
+            if (current == NULL)
+                rear = newNode;
         }
 
         if (id >= nextReservationID)
@@ -102,10 +160,47 @@ static void reservation_load_data(void)
     fclose(file);
 }
 
-/* Add a reservation */
+/* --------------------------------------------------
+   INITIALIZE RESERVATION MODULE
+-------------------------------------------------- */
+
+void reservation_init(void)
+{
+    if (dataLoaded)
+        return;
+
+    reservation_load_data();
+    dataLoaded = true;
+}
+
+/* --------------------------------------------------
+   REMOVE A RESERVATION
+-------------------------------------------------- */
+
+static void reservation_remove(
+    Reservation *current,
+    Reservation *previous)
+{
+    if (previous == NULL)
+        front = current->next;
+    else
+        previous->next = current->next;
+
+    if (current == rear)
+        rear = previous;
+
+    free(current);
+}
+
+/* --------------------------------------------------
+   ADD RESERVATION
+-------------------------------------------------- */
+
 void reservation_add(void)
 {
     int studentID, bookID;
+
+    reservation_init();
 
     print_banner("ADD BOOK RESERVATION");
 
@@ -151,7 +246,7 @@ void reservation_add(void)
         if (current->studentID == studentID &&
             current->bookID == bookID)
         {
-            printf("This student already has a pending reservation for this book!\n");
+            printf("This student already has a pending reservation!\n");
             return;
         }
 
@@ -166,10 +261,10 @@ void reservation_add(void)
         return;
     }
 
-    newNode->reservationID = nextReservationID++;
+    newNode->reservationID = nextReservationID;
     newNode->studentID = studentID;
     newNode->bookID = bookID;
-    newNode->arrivalSequence = nextArrivalSequence++;
+    newNode->arrivalSequence = nextArrivalSequence;
     newNode->next = NULL;
 
     if (rear == NULL)
@@ -180,7 +275,25 @@ void reservation_add(void)
         rear = newNode;
     }
 
-    reservation_save_data();
+    if (!reservation_save_data())
+    {
+        /* Undo the addition if saving fails */
+        Reservation *previous = NULL;
+        current = front;
+
+        while (current != newNode)
+        {
+            previous = current;
+            current = current->next;
+        }
+
+        reservation_remove(newNode, previous);
+        printf("Reservation was not saved. Please try again.\n");
+        return;
+    }
+
+    nextReservationID++;
+    nextArrivalSequence++;
 
     printf("\nReservation created successfully!\n");
     printf("Reservation ID: %d\n", newNode->reservationID);
@@ -188,37 +301,174 @@ void reservation_add(void)
     printf("Book ID: %d\n", bookID);
 }
 
-/* Display pending reservations */
-void reservation_display(void)
-{
-    print_banner("PENDING RESERVATIONS");
+/* --------------------------------------------------
+   CANCEL RESERVATION
+-------------------------------------------------- */
 
-    if (front == NULL)
+void reservation_cancel(void)
+{
+    int id;
+
+    reservation_init();
+
+    print_banner("CANCEL RESERVATION");
+
+    if (!safe_read_int("Enter Reservation ID: ", &id) || id <= 0)
     {
-        printf("No pending reservations found.\n");
+        printf("Invalid reservation ID!\n");
         return;
     }
 
-    printf("\nID\tStudent ID\tBook ID\tArrival Order\n");
-    printf("------------------------------------------------\n");
-
     Reservation *current = front;
+    Reservation *previous = NULL;
 
     while (current != NULL)
     {
-        printf("%d\t%d\t\t%d\t%ld\n",
-               current->reservationID,
-               current->studentID,
-               current->bookID,
-               current->arrivalSequence);
+        if (current->reservationID == id)
+        {
+            Reservation *next = current->next;
+
+            reservation_remove(current, previous);
+
+            if (!reservation_save_data())
+            {
+                printf("Warning: cancellation could not be saved to the file.\n");
+            }
+            else
+            {
+                printf("Reservation cancelled successfully!\n");
+            }
+
+            (void)next;
+            return;
+        }
+
+        previous = current;
+        current = current->next;
+    }
+
+    printf("Reservation not found!\n");
+}
+
+/* --------------------------------------------------
+   DISPLAY WAITING LIST FOR A BOOK
+-------------------------------------------------- */
+
+void reservation_display(void)
+{
+    int bookID;
+    bool found = false;
+
+    reservation_init();
+
+    print_banner("BOOK WAITING LIST");
+
+    if (!safe_read_int("Enter Book ID: ", &bookID) || bookID <= 0)
+    {
+        printf("Invalid book ID!\n");
+        return;
+    }
+
+    Book *book = library_find_book_by_id(bookID);
+
+    if (book == NULL)
+    {
+        printf("Book not found!\n");
+        return;
+    }
+
+    printf("\nWaiting List for: %s\n", book->title);
+    printf("----------------------------------------------------------\n");
+    printf("Position\tReservation ID\tStudent ID\n");
+    printf("----------------------------------------------------------\n");
+
+    Reservation *current = front;
+    int position = 1;
+
+    while (current != NULL)
+    {
+        if (current->bookID == bookID)
+        {
+            printf("%d\t\t%d\t\t%d\n",
+                   position,
+                   current->reservationID,
+                   current->studentID);
+
+            position++;
+            found = true;
+        }
 
         current = current->next;
     }
+
+    if (!found)
+        printf("No pending reservations for this book.\n");
 }
 
-/* Process the oldest reservation */
+/* --------------------------------------------------
+   PROCESS RESERVATION FOR A PARTICULAR BOOK
+-------------------------------------------------- */
+
+void reservation_process_for_book(int bookID)
+{
+    reservation_init();
+
+    Reservation *current = front;
+    Reservation *previous = NULL;
+
+    while (current != NULL)
+    {
+        if (current->bookID == bookID)
+        {
+            StatusCode result =
+                library_issue_to_student(current->studentID, bookID);
+
+            if (result == STATUS_SUCCESS)
+            {
+                printf("\nReservation fulfilled automatically!\n");
+                printf("Reservation ID: %d\n", current->reservationID);
+                printf("Student ID: %d\n", current->studentID);
+                printf("Book ID: %d\n", bookID);
+
+                reservation_remove(current, previous);
+                reservation_save_data();
+                return;
+            }
+
+            if (result == ERR_OUT_OF_STOCK)
+                return;
+
+            if (result == ERR_MEMORY)
+            {
+                printf("Memory error. Reservation retained.\n");
+                return;
+            }
+
+            printf("Skipping ineligible reservation %d.\n",
+                   current->reservationID);
+
+            Reservation *next = current->next;
+            reservation_remove(current, previous);
+            current = next;
+
+            continue;
+        }
+
+        previous = current;
+        current = current->next;
+    }
+
+    reservation_save_data();
+}
+
+/* --------------------------------------------------
+   PROCESS NEXT AVAILABLE RESERVATION
+-------------------------------------------------- */
+
 void reservation_process(void)
 {
+    reservation_init();
+
     print_banner("PROCESS RESERVATION");
 
     if (front == NULL)
@@ -227,55 +477,108 @@ void reservation_process(void)
         return;
     }
 
-    Book *book = library_find_book_by_id(front->bookID);
+    Reservation *current = front;
+    Reservation *previous = NULL;
+    bool changed = false;
 
-    if (book == NULL)
+    while (current != NULL)
     {
-        printf("Reserved book no longer exists!\n");
-        return;
+        Book *book = library_find_book_by_id(current->bookID);
+
+        if (book == NULL)
+        {
+            printf("Removing reservation for a deleted book.\n");
+
+            Reservation *next = current->next;
+            reservation_remove(current, previous);
+            current = next;
+            changed = true;
+            continue;
+        }
+
+        if (book->availableCopies > 0)
+        {
+            StatusCode result =
+                library_issue_to_student(current->studentID,
+                                          current->bookID);
+
+            if (result == STATUS_SUCCESS)
+            {
+                printf("\nReservation processed successfully!\n");
+                printf("Reservation ID: %d\n", current->reservationID);
+                printf("Student ID: %d\n", current->studentID);
+                printf("Book ID: %d\n", current->bookID);
+
+                reservation_remove(current, previous);
+                reservation_save_data();
+                return;
+            }
+
+            if (result == ERR_MEMORY)
+            {
+                printf("Memory allocation failed. Reservation retained.\n");
+
+                if (changed)
+                    reservation_save_data();
+
+                return;
+            }
+
+            if (result == ERR_OUT_OF_STOCK)
+            {
+                previous = current;
+                current = current->next;
+                continue;
+            }
+
+            printf("Removing ineligible reservation %d.\n",
+                   current->reservationID);
+
+            Reservation *next = current->next;
+            reservation_remove(current, previous);
+            current = next;
+            changed = true;
+            continue;
+        }
+
+        previous = current;
+        current = current->next;
     }
 
-    if (book->availableCopies <= 0)
-    {
-        printf("The oldest reserved book is still unavailable.\n");
-        return;
-    }
+    if (changed)
+        reservation_save_data();
 
-    StatusCode result = library_issue_copy(front->bookID);
-
-    if (result != STATUS_SUCCESS)
-    {
-        printf("Unable to process reservation.\n");
-        return;
-    }
-
-    Reservation *temp = front;
-
-    printf("\nReservation processed successfully!\n");
-    printf("Reservation ID: %d\n", temp->reservationID);
-    printf("Student ID: %d\n", temp->studentID);
-    printf("Book ID: %d\n", temp->bookID);
-
-    front = front->next;
-
-    if (front == NULL)
-        rear = NULL;
-
-    free(temp);
-
-    reservation_save_data();
+    printf("No eligible reservations can currently be processed.\n");
 }
 
-/* Reservation menu */
+/* --------------------------------------------------
+   FREE MEMORY
+-------------------------------------------------- */
+
+void reservation_free_all(void)
+{
+    Reservation *current = front;
+
+    while (current != NULL)
+    {
+        Reservation *next = current->next;
+        free(current);
+        current = next;
+    }
+
+    front = NULL;
+    rear = NULL;
+}
+
+/* --------------------------------------------------
+   RESERVATION MENU
+-------------------------------------------------- */
+
 void reservation_menu(void)
 {
     int choice;
 
-    if (!dataLoaded)
-    {
-        reservation_load_data();
-        dataLoaded = true;
-    }
+    reservation_init();
 
     do
     {
@@ -283,7 +586,8 @@ void reservation_menu(void)
 
         printf("1. Add Reservation\n");
         printf("2. Process Reservation\n");
-        printf("3. Display Reservations\n");
+        printf("3. Display Book Waiting List\n");
+        printf("4. Cancel Reservation\n");
         printf("0. Back to Main Menu\n");
 
         if (!safe_read_int("\nEnter choice: ", &choice))
@@ -304,6 +608,10 @@ void reservation_menu(void)
 
             case 3:
                 reservation_display();
+                break;
+
+            case 4:
+                reservation_cancel();
                 break;
 
             case 0:

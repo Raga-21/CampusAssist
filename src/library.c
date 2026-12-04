@@ -1,13 +1,27 @@
 #include "library.h"
 #include "utils.h"
+#include "reservation.h"
+#include "student.h"
 
 #include <errno.h>
 #include <math.h>
 
-/* Head of the linked list */
+/* Book linked list */
 static Book *head = NULL;
 
-/* Find book using ID */
+/* Active borrowing records */
+static BorrowRecord *borrowHead = NULL;
+
+/* Transaction ID counter */
+static int nextTransactionID = 1;
+
+/* Prevent loading the same data repeatedly */
+static bool libraryDataLoaded = false;
+
+/* --------------------------------------------------
+   BOOK SEARCH
+-------------------------------------------------- */
+
 Book *library_find_book_by_id(int bookID)
 {
     Book *current = head;
@@ -23,23 +37,67 @@ Book *library_find_book_by_id(int bookID)
     return NULL;
 }
 
-/* Case-insensitive string comparison */
-static int compare_strings_ignore_case(const char *a, const char *b)
-{
-    while (*a && *b)
-    {
-        if (tolower((unsigned char)*a) !=
-            tolower((unsigned char)*b))
-            return 0;
+/* --------------------------------------------------
+   BORROWING HELPER FUNCTIONS
+-------------------------------------------------- */
 
-        a++;
-        b++;
+/* Count books borrowed by a student */
+static int count_student_borrowings(int studentID)
+{
+    int count = 0;
+    BorrowRecord *current = borrowHead;
+
+    while (current != NULL)
+    {
+        if (current->studentID == studentID)
+            count++;
+
+        current = current->next;
     }
 
-    return *a == '\0' && *b == '\0';
+    return count;
 }
 
-/* Save all books */
+/* Check whether a student already borrowed this book */
+static bool student_has_book(int studentID, int bookID)
+{
+    BorrowRecord *current = borrowHead;
+
+    while (current != NULL)
+    {
+        if (current->studentID == studentID &&
+            current->bookID == bookID)
+        {
+            return true;
+        }
+
+        current = current->next;
+    }
+
+    return false;
+}
+
+/* Count active loans for a particular book */
+static int count_book_borrowings(int bookID)
+{
+    int count = 0;
+    BorrowRecord *current = borrowHead;
+
+    while (current != NULL)
+    {
+        if (current->bookID == bookID)
+            count++;
+
+        current = current->next;
+    }
+
+    return count;
+}
+
+/* --------------------------------------------------
+   SAVE BOOK DATA
+-------------------------------------------------- */
+
 void library_save_data(void)
 {
     FILE *file = fopen("data/books.txt", "w");
@@ -67,74 +125,229 @@ void library_save_data(void)
     fclose(file);
 }
 
-/* Load books from file */
-void library_load_data(void)
+/* --------------------------------------------------
+   SAVE BORROWING DATA
+-------------------------------------------------- */
+
+static void borrow_save_data(void)
 {
-    FILE *file = fopen("data/books.txt", "r");
+    FILE *file = fopen("data/borrowings.txt", "w");
 
     if (file == NULL)
-        return;
-
-    char line[256];
-
-    while (fgets(line, sizeof(line), file) != NULL)
     {
-        Book temp;
-        int consumed = 0;
+        printf("Error saving borrowing records!\n");
+        return;
+    }
 
-        if (sscanf(line, "%d|%63[^|]|%63[^|]|%d|%d%n",
-                   &temp.bookID,
-                   temp.title,
-                   temp.author,
-                   &temp.totalCopies,
-                   &temp.availableCopies,
-                   &consumed) != 5)
-            continue;
+    BorrowRecord *current = borrowHead;
 
-        if (line[consumed] != '\n' && line[consumed] != '\0')
-            continue;
+    while (current != NULL)
+    {
+        fprintf(file, "%d|%d|%d\n",
+                current->transactionID,
+                current->studentID,
+                current->bookID);
 
-        if (temp.bookID <= 0 ||
-            temp.totalCopies <= 0 ||
-            temp.availableCopies < 0 ||
-            temp.availableCopies > temp.totalCopies ||
-            temp.title[0] == '\0' ||
-            temp.author[0] == '\0')
-            continue;
-
-        if (library_find_book_by_id(temp.bookID) != NULL)
-            continue;
-
-        Book *newBook = malloc(sizeof(Book));
-
-        if (newBook == NULL)
-        {
-            printf("Memory allocation failed while loading books!\n");
-            break;
-        }
-
-        *newBook = temp;
-        newBook->next = NULL;
-
-        if (head == NULL)
-        {
-            head = newBook;
-        }
-        else
-        {
-            Book *current = head;
-
-            while (current->next != NULL)
-                current = current->next;
-
-            current->next = newBook;
-        }
+        current = current->next;
     }
 
     fclose(file);
 }
 
-/* Add a book */
+/* --------------------------------------------------
+   LOAD BORROWING DATA
+-------------------------------------------------- */
+
+static void borrow_load_data(void)
+{
+    FILE *file = fopen("data/borrowings.txt", "r");
+
+    if (file == NULL)
+        return;
+
+    char line[128];
+
+    while (fgets(line, sizeof(line), file) != NULL)
+    {
+        int transactionID;
+        int studentID;
+        int bookID;
+        int consumed = 0;
+
+        if (sscanf(line, "%d|%d|%d%n",
+                   &transactionID,
+                   &studentID,
+                   &bookID,
+                   &consumed) != 3)
+        {
+            continue;
+        }
+
+        if (line[consumed] != '\n' &&
+            line[consumed] != '\0')
+        {
+            continue;
+        }
+
+        if (transactionID <= 0 ||
+            studentID <= 0 ||
+            bookID <= 0)
+        {
+            continue;
+        }
+
+        /* Student must exist */
+        if (!student_exists(studentID))
+            continue;
+
+        /* Book must exist */
+        Book *book = library_find_book_by_id(bookID);
+
+        if (book == NULL)
+            continue;
+
+        /* Prevent duplicate transaction IDs */
+        bool duplicate = false;
+
+        BorrowRecord *check = borrowHead;
+
+        while (check != NULL)
+        {
+            if (check->transactionID == transactionID ||
+                (check->studentID == studentID &&
+                 check->bookID == bookID))
+            {
+                duplicate = true;
+                break;
+            }
+
+            check = check->next;
+        }
+
+        if (duplicate)
+            continue;
+
+        /* Enforce borrowing limit */
+        if (count_student_borrowings(studentID) >= MAX_BORROW_LIMIT)
+            continue;
+
+        /* Do not load more loans than the book's issued copies */
+        int issuedCopies = book->totalCopies - book->availableCopies;
+
+        if (count_book_borrowings(bookID) >= issuedCopies)
+            continue;
+
+        BorrowRecord *newRecord = malloc(sizeof(BorrowRecord));
+
+        if (newRecord == NULL)
+        {
+            printf("Memory allocation failed while loading borrowings!\n");
+            break;
+        }
+
+        newRecord->transactionID = transactionID;
+        newRecord->studentID = studentID;
+        newRecord->bookID = bookID;
+
+        newRecord->next = borrowHead;
+        borrowHead = newRecord;
+
+        if (transactionID >= nextTransactionID)
+            nextTransactionID = transactionID + 1;
+    }
+
+    fclose(file);
+}
+
+/* --------------------------------------------------
+   LOAD BOOK DATA
+-------------------------------------------------- */
+
+void library_load_data(void)
+{
+    if (libraryDataLoaded)
+        return;
+
+    FILE *file = fopen("data/books.txt", "r");
+
+    if (file != NULL)
+    {
+        char line[256];
+
+        while (fgets(line, sizeof(line), file) != NULL)
+        {
+            Book temp;
+            int consumed = 0;
+
+            if (sscanf(line, "%d|%63[^|]|%63[^|]|%d|%d%n",
+                       &temp.bookID,
+                       temp.title,
+                       temp.author,
+                       &temp.totalCopies,
+                       &temp.availableCopies,
+                       &consumed) != 5)
+            {
+                continue;
+            }
+
+            if (line[consumed] != '\n' &&
+                line[consumed] != '\0')
+            {
+                continue;
+            }
+
+            if (temp.bookID <= 0 ||
+                temp.totalCopies <= 0 ||
+                temp.availableCopies < 0 ||
+                temp.availableCopies > temp.totalCopies ||
+                temp.title[0] == '\0' ||
+                temp.author[0] == '\0')
+            {
+                continue;
+            }
+
+            if (library_find_book_by_id(temp.bookID) != NULL)
+                continue;
+
+            Book *newBook = malloc(sizeof(Book));
+
+            if (newBook == NULL)
+            {
+                printf("Memory allocation failed while loading books!\n");
+                break;
+            }
+
+            *newBook = temp;
+            newBook->next = NULL;
+
+            if (head == NULL)
+            {
+                head = newBook;
+            }
+            else
+            {
+                Book *current = head;
+
+                while (current->next != NULL)
+                    current = current->next;
+
+                current->next = newBook;
+            }
+        }
+
+        fclose(file);
+    }
+
+    /* Load borrowing records after loading books */
+    borrow_load_data();
+
+    libraryDataLoaded = true;
+}
+
+/* --------------------------------------------------
+   ADD BOOK
+-------------------------------------------------- */
+
 void library_add_book(void)
 {
     Book *newBook = malloc(sizeof(Book));
@@ -195,7 +408,10 @@ void library_add_book(void)
     printf("\nBook added successfully!\n");
 }
 
-/* Display all books */
+/* --------------------------------------------------
+   DISPLAY BOOKS
+-------------------------------------------------- */
+
 void library_display_books(void)
 {
     Book *current = head;
@@ -226,7 +442,10 @@ void library_display_books(void)
     }
 }
 
-/* Search by Book ID */
+/* --------------------------------------------------
+   SEARCH BY ID
+-------------------------------------------------- */
+
 void library_search_book(void)
 {
     int id;
@@ -253,7 +472,31 @@ void library_search_book(void)
     printf("Available Copies: %d\n", book->availableCopies);
 }
 
-/* Search by title */
+/* --------------------------------------------------
+   CASE-INSENSITIVE STRING COMPARISON
+-------------------------------------------------- */
+
+static int compare_strings_ignore_case(const char *a, const char *b)
+{
+    while (*a && *b)
+    {
+        if (tolower((unsigned char)*a) !=
+            tolower((unsigned char)*b))
+        {
+            return 0;
+        }
+
+        a++;
+        b++;
+    }
+
+    return *a == '\0' && *b == '\0';
+}
+
+/* --------------------------------------------------
+   SEARCH BY TITLE
+-------------------------------------------------- */
+
 void library_search_by_title(void)
 {
     char title[MAX_TITLE_LEN];
@@ -288,7 +531,10 @@ void library_search_by_title(void)
         printf("No book found with that title!\n");
 }
 
-/* Update book */
+/* --------------------------------------------------
+   UPDATE BOOK
+-------------------------------------------------- */
+
 void library_update_book(void)
 {
     int id;
@@ -340,7 +586,10 @@ void library_update_book(void)
     printf("\nBook updated successfully!\n");
 }
 
-/* Delete book */
+/* --------------------------------------------------
+   DELETE BOOK
+-------------------------------------------------- */
+
 void library_delete_book(void)
 {
     int id;
@@ -366,17 +615,12 @@ void library_delete_book(void)
         return;
     }
 
-    if (current->availableCopies != current->totalCopies)
+    if (current->availableCopies != current->totalCopies ||
+        count_book_borrowings(id) > 0)
     {
         printf("Cannot delete! Some copies are issued.\n");
         return;
     }
-
-    /*
-       Reservation dependency checks must also be
-       performed here when reservation integration
-       is implemented.
-    */
 
     if (previous == NULL)
         head = current->next;
@@ -390,100 +634,218 @@ void library_delete_book(void)
     printf("\nBook deleted successfully!\n");
 }
 
-/* Issue one copy */
-StatusCode library_issue_copy(int bookID)
+/* --------------------------------------------------
+   ISSUE BOOK TO STUDENT
+-------------------------------------------------- */
+
+StatusCode library_issue_to_student(int studentID, int bookID)
 {
+    if (!student_exists(studentID))
+        return ERR_NOT_FOUND;
+
     Book *book = library_find_book_by_id(bookID);
 
     if (book == NULL)
         return ERR_NOT_FOUND;
+
+    if (count_student_borrowings(studentID) >= MAX_BORROW_LIMIT)
+        return ERR_ACTIVE_DEPENDENCY;
+
+    if (student_has_book(studentID, bookID))
+        return ERR_DUPLICATE;
 
     if (book->availableCopies <= 0)
         return ERR_OUT_OF_STOCK;
 
+    BorrowRecord *newRecord = malloc(sizeof(BorrowRecord));
+
+    if (newRecord == NULL)
+        return ERR_MEMORY;
+
+    newRecord->transactionID = nextTransactionID++;
+    newRecord->studentID = studentID;
+    newRecord->bookID = bookID;
+
+    newRecord->next = borrowHead;
+    borrowHead = newRecord;
+
     book->availableCopies--;
 
     library_save_data();
+    borrow_save_data();
 
     return STATUS_SUCCESS;
 }
 
-/* Return one copy */
-StatusCode library_return_copy(int bookID)
+/* --------------------------------------------------
+   RETURN BOOK FROM STUDENT
+-------------------------------------------------- */
+
+StatusCode library_return_from_student(int studentID, int bookID)
 {
     Book *book = library_find_book_by_id(bookID);
 
     if (book == NULL)
         return ERR_NOT_FOUND;
 
-    if (book->availableCopies >= book->totalCopies)
-        return ERR_INVALID_INPUT;
-
-    book->availableCopies++;
-
-    library_save_data();
-
-    return STATUS_SUCCESS;
-}
-
-/* Issue book through menu */
-void library_issue_book(void)
-{
-    int id;
-
-    if (!safe_read_int("Enter Book ID to issue: ", &id))
-    {
-        printf("Invalid ID!\n");
-        return;
-    }
-
-    StatusCode result = library_issue_copy(id);
-
-    if (result == STATUS_SUCCESS)
-        printf("\nBook issued successfully!\n");
-    else if (result == ERR_NOT_FOUND)
-        printf("Book not found!\n");
-    else
-        printf("No copies available!\n");
-}
-
-/* Return book through menu */
-void library_return_book(void)
-{
-    int id;
-
-    if (!safe_read_int("Enter Book ID to return: ", &id))
-    {
-        printf("Invalid ID!\n");
-        return;
-    }
-
-    StatusCode result = library_return_copy(id);
-
-    if (result == STATUS_SUCCESS)
-        printf("\nBook returned successfully!\n");
-    else if (result == ERR_NOT_FOUND)
-        printf("Book not found!\n");
-    else
-        printf("Invalid return! All copies are already available.\n");
-}
-
-/* Free linked-list memory */
-void library_free_all(void)
-{
-    Book *current = head;
+    BorrowRecord *current = borrowHead;
+    BorrowRecord *previous = NULL;
 
     while (current != NULL)
     {
-        Book *temp = current;
+        if (current->studentID == studentID &&
+            current->bookID == bookID)
+        {
+            break;
+        }
+
+        previous = current;
         current = current->next;
+    }
+
+    if (current == NULL)
+        return ERR_INVALID_INPUT;
+
+    if (book->availableCopies >= book->totalCopies)
+        return ERR_INVALID_INPUT;
+
+    if (previous == NULL)
+        borrowHead = current->next;
+    else
+        previous->next = current->next;
+
+    free(current);
+
+book->availableCopies++;
+
+library_save_data();
+borrow_save_data();
+
+/* Automatically process the next eligible reservation */
+reservation_process_for_book(bookID);
+
+return STATUS_SUCCESS;
+}
+
+/* --------------------------------------------------
+   ISSUE BOOK THROUGH MENU
+-------------------------------------------------- */
+
+void library_issue_book(void)
+{
+    int studentID;
+    int bookID;
+
+    if (!safe_read_int("Enter Student ID: ", &studentID) ||
+        !safe_read_int("Enter Book ID to issue: ", &bookID))
+    {
+        printf("Invalid input!\n");
+        return;
+    }
+
+    StatusCode result =
+        library_issue_to_student(studentID, bookID);
+
+    switch (result)
+    {
+        case STATUS_SUCCESS:
+            printf("\nBook issued successfully!\n");
+            break;
+
+        case ERR_NOT_FOUND:
+            printf("Student or book not found!\n");
+            break;
+
+        case ERR_OUT_OF_STOCK:
+            printf("No copies available!\n");
+            break;
+
+        case ERR_ACTIVE_DEPENDENCY:
+            printf("Student has reached the borrowing limit of %d books!\n",
+                   MAX_BORROW_LIMIT);
+            break;
+
+        case ERR_DUPLICATE:
+            printf("This student has already borrowed this book!\n");
+            break;
+
+        case ERR_MEMORY:
+            printf("Memory allocation failed!\n");
+            break;
+
+        default:
+            printf("Unable to issue book!\n");
+    }
+}
+
+/* --------------------------------------------------
+   RETURN BOOK THROUGH MENU
+-------------------------------------------------- */
+
+void library_return_book(void)
+{
+    int studentID;
+    int bookID;
+
+    if (!safe_read_int("Enter Student ID: ", &studentID) ||
+        !safe_read_int("Enter Book ID to return: ", &bookID))
+    {
+        printf("Invalid input!\n");
+        return;
+    }
+
+    StatusCode result =
+        library_return_from_student(studentID, bookID);
+
+    if (result == STATUS_SUCCESS)
+    {
+        printf("\nBook returned successfully!\n");
+    }
+    else if (result == ERR_NOT_FOUND)
+    {
+        printf("Book not found!\n");
+    }
+    else
+    {
+        printf("No active borrowing record found for this student and book!\n");
+    }
+}
+
+/* --------------------------------------------------
+   FREE MEMORY
+-------------------------------------------------- */
+
+void library_free_all(void)
+{
+    Book *currentBook = head;
+
+    while (currentBook != NULL)
+    {
+        Book *temp = currentBook;
+        currentBook = currentBook->next;
         free(temp);
     }
 
     head = NULL;
+
+    BorrowRecord *currentBorrow = borrowHead;
+
+    while (currentBorrow != NULL)
+    {
+        BorrowRecord *temp = currentBorrow;
+        currentBorrow = currentBorrow->next;
+        free(temp);
+    }
+
+    borrowHead = NULL;
+
+    libraryDataLoaded = false;
 }
 
-/* Library menu */
+/* --------------------------------------------------
+   LIBRARY MENU
+-------------------------------------------------- */
+
 void library_menu(void)
 {
     int choice;
