@@ -1,16 +1,20 @@
 #include "library.h"
 #include "utils.h"
 
+#include <errno.h>
+#include <math.h>
+
+/* Head of the linked list */
 static Book *head = NULL;
 
-/* Find a book using its ID */
-static Book *find_book(int id)
+/* Find book using ID */
+Book *library_find_book_by_id(int bookID)
 {
     Book *current = head;
 
     while (current != NULL)
     {
-        if (current->bookID == id)
+        if (current->bookID == bookID)
             return current;
 
         current = current->next;
@@ -19,7 +23,118 @@ static Book *find_book(int id)
     return NULL;
 }
 
-/* Add a new book */
+/* Case-insensitive string comparison */
+static int compare_strings_ignore_case(const char *a, const char *b)
+{
+    while (*a && *b)
+    {
+        if (tolower((unsigned char)*a) !=
+            tolower((unsigned char)*b))
+            return 0;
+
+        a++;
+        b++;
+    }
+
+    return *a == '\0' && *b == '\0';
+}
+
+/* Save all books */
+void library_save_data(void)
+{
+    FILE *file = fopen("data/books.txt", "w");
+
+    if (file == NULL)
+    {
+        printf("Error saving library data!\n");
+        return;
+    }
+
+    Book *current = head;
+
+    while (current != NULL)
+    {
+        fprintf(file, "%d|%s|%s|%d|%d\n",
+                current->bookID,
+                current->title,
+                current->author,
+                current->totalCopies,
+                current->availableCopies);
+
+        current = current->next;
+    }
+
+    fclose(file);
+}
+
+/* Load books from file */
+void library_load_data(void)
+{
+    FILE *file = fopen("data/books.txt", "r");
+
+    if (file == NULL)
+        return;
+
+    char line[256];
+
+    while (fgets(line, sizeof(line), file) != NULL)
+    {
+        Book temp;
+        int consumed = 0;
+
+        if (sscanf(line, "%d|%63[^|]|%63[^|]|%d|%d%n",
+                   &temp.bookID,
+                   temp.title,
+                   temp.author,
+                   &temp.totalCopies,
+                   &temp.availableCopies,
+                   &consumed) != 5)
+            continue;
+
+        if (line[consumed] != '\n' && line[consumed] != '\0')
+            continue;
+
+        if (temp.bookID <= 0 ||
+            temp.totalCopies <= 0 ||
+            temp.availableCopies < 0 ||
+            temp.availableCopies > temp.totalCopies ||
+            temp.title[0] == '\0' ||
+            temp.author[0] == '\0')
+            continue;
+
+        if (library_find_book_by_id(temp.bookID) != NULL)
+            continue;
+
+        Book *newBook = malloc(sizeof(Book));
+
+        if (newBook == NULL)
+        {
+            printf("Memory allocation failed while loading books!\n");
+            break;
+        }
+
+        *newBook = temp;
+        newBook->next = NULL;
+
+        if (head == NULL)
+        {
+            head = newBook;
+        }
+        else
+        {
+            Book *current = head;
+
+            while (current->next != NULL)
+                current = current->next;
+
+            current->next = newBook;
+        }
+    }
+
+    fclose(file);
+}
+
+/* Add a book */
 void library_add_book(void)
 {
     Book *newBook = malloc(sizeof(Book));
@@ -33,12 +148,12 @@ void library_add_book(void)
     if (!safe_read_int("Enter Book ID: ", &newBook->bookID) ||
         newBook->bookID <= 0)
     {
-        printf("Invalid book ID!\n");
+        printf("Invalid Book ID!\n");
         free(newBook);
         return;
     }
 
-    if (find_book(newBook->bookID) != NULL)
+    if (library_find_book_by_id(newBook->bookID) != NULL)
     {
         printf("Book ID already exists!\n");
         free(newBook);
@@ -75,6 +190,8 @@ void library_add_book(void)
         current->next = newBook;
     }
 
+    library_save_data();
+
     printf("\nBook added successfully!\n");
 }
 
@@ -85,25 +202,31 @@ void library_display_books(void)
 
     if (current == NULL)
     {
-        printf("\nNo books available in the library.\n");
+        printf("\nNo books available!\n");
         return;
     }
 
     print_banner("LIBRARY BOOK CATALOGUE");
 
+    printf("\n%-10s %-25s %-20s %-10s %-10s\n",
+           "Book ID", "Title", "Author", "Total", "Available");
+
+    printf("--------------------------------------------------------------------------\n");
+
     while (current != NULL)
     {
-        printf("\nBook ID: %d", current->bookID);
-        printf("\nTitle: %s", current->title);
-        printf("\nAuthor: %s", current->author);
-        printf("\nTotal Copies: %d", current->totalCopies);
-        printf("\nAvailable Copies: %d\n", current->availableCopies);
+        printf("%-10d %-25s %-20s %-10d %-10d\n",
+               current->bookID,
+               current->title,
+               current->author,
+               current->totalCopies,
+               current->availableCopies);
 
         current = current->next;
     }
 }
 
-/* Search for a book */
+/* Search by Book ID */
 void library_search_book(void)
 {
     int id;
@@ -114,7 +237,7 @@ void library_search_book(void)
         return;
     }
 
-    Book *book = find_book(id);
+    Book *book = library_find_book_by_id(id);
 
     if (book == NULL)
     {
@@ -130,10 +253,46 @@ void library_search_book(void)
     printf("Available Copies: %d\n", book->availableCopies);
 }
 
-/* Update book details */
+/* Search by title */
+void library_search_by_title(void)
+{
+    char title[MAX_TITLE_LEN];
+    int found = 0;
+
+    if (!safe_read_string("Enter Book Title: ",
+                          title, MAX_TITLE_LEN))
+    {
+        printf("Invalid title!\n");
+        return;
+    }
+
+    Book *current = head;
+
+    while (current != NULL)
+    {
+        if (compare_strings_ignore_case(current->title, title))
+        {
+            printf("\nBook ID: %d\n", current->bookID);
+            printf("Title: %s\n", current->title);
+            printf("Author: %s\n", current->author);
+            printf("Available Copies: %d\n",
+                   current->availableCopies);
+
+            found = 1;
+        }
+
+        current = current->next;
+    }
+
+    if (!found)
+        printf("No book found with that title!\n");
+}
+
+/* Update book */
 void library_update_book(void)
 {
     int id;
+    int newTotal;
 
     if (!safe_read_int("Enter Book ID to update: ", &id))
     {
@@ -141,7 +300,7 @@ void library_update_book(void)
         return;
     }
 
-    Book *book = find_book(id);
+    Book *book = library_find_book_by_id(id);
 
     if (book == NULL)
     {
@@ -151,7 +310,6 @@ void library_update_book(void)
 
     char newTitle[MAX_TITLE_LEN];
     char newAuthor[MAX_AUTHOR_LEN];
-    int newTotal;
 
     if (!safe_read_string("Enter New Title: ",
                           newTitle, MAX_TITLE_LEN) ||
@@ -163,28 +321,26 @@ void library_update_book(void)
         return;
     }
 
-    if (newTotal < book->totalCopies - book->availableCopies)
-    {
-        printf("Cannot reduce copies below the number currently issued!\n");
-        return;
-    }
+    int issuedCopies = book->totalCopies - book->availableCopies;
 
-    if (newTotal <= 0)
+    if (newTotal < issuedCopies || newTotal <= 0)
     {
-        printf("Total copies must be positive!\n");
+        printf("Invalid total copies!\n");
         return;
     }
 
     strcpy(book->title, newTitle);
     strcpy(book->author, newAuthor);
 
-    book->availableCopies += newTotal - book->totalCopies;
     book->totalCopies = newTotal;
+    book->availableCopies = newTotal - issuedCopies;
+
+    library_save_data();
 
     printf("\nBook updated successfully!\n");
 }
 
-/* Delete a book */
+/* Delete book */
 void library_delete_book(void)
 {
     int id;
@@ -212,9 +368,15 @@ void library_delete_book(void)
 
     if (current->availableCopies != current->totalCopies)
     {
-        printf("Cannot delete! Some copies are currently issued.\n");
+        printf("Cannot delete! Some copies are issued.\n");
         return;
     }
+
+    /*
+       Reservation dependency checks must also be
+       performed here when reservation integration
+       is implemented.
+    */
 
     if (previous == NULL)
         head = current->next;
@@ -223,10 +385,48 @@ void library_delete_book(void)
 
     free(current);
 
+    library_save_data();
+
     printf("\nBook deleted successfully!\n");
 }
 
-/* Issue a book */
+/* Issue one copy */
+StatusCode library_issue_copy(int bookID)
+{
+    Book *book = library_find_book_by_id(bookID);
+
+    if (book == NULL)
+        return ERR_NOT_FOUND;
+
+    if (book->availableCopies <= 0)
+        return ERR_OUT_OF_STOCK;
+
+    book->availableCopies--;
+
+    library_save_data();
+
+    return STATUS_SUCCESS;
+}
+
+/* Return one copy */
+StatusCode library_return_copy(int bookID)
+{
+    Book *book = library_find_book_by_id(bookID);
+
+    if (book == NULL)
+        return ERR_NOT_FOUND;
+
+    if (book->availableCopies >= book->totalCopies)
+        return ERR_INVALID_INPUT;
+
+    book->availableCopies++;
+
+    library_save_data();
+
+    return STATUS_SUCCESS;
+}
+
+/* Issue book through menu */
 void library_issue_book(void)
 {
     int id;
@@ -237,24 +437,50 @@ void library_issue_book(void)
         return;
     }
 
-    Book *book = find_book(id);
+    StatusCode result = library_issue_copy(id);
 
-    if (book == NULL)
-    {
+    if (result == STATUS_SUCCESS)
+        printf("\nBook issued successfully!\n");
+    else if (result == ERR_NOT_FOUND)
         printf("Book not found!\n");
-        return;
-    }
+    else
+        printf("No copies available!\n");
+}
 
-    if (book->availableCopies <= 0)
+/* Return book through menu */
+void library_return_book(void)
+{
+    int id;
+
+    if (!safe_read_int("Enter Book ID to return: ", &id))
     {
-        printf("No copies currently available!\n");
+        printf("Invalid ID!\n");
         return;
     }
 
-    book->availableCopies--;
+    StatusCode result = library_return_copy(id);
 
-    printf("\nBook issued successfully!\n");
-    printf("Remaining copies: %d\n", book->availableCopies);
+    if (result == STATUS_SUCCESS)
+        printf("\nBook returned successfully!\n");
+    else if (result == ERR_NOT_FOUND)
+        printf("Book not found!\n");
+    else
+        printf("Invalid return! All copies are already available.\n");
+}
+
+/* Free linked-list memory */
+void library_free_all(void)
+{
+    Book *current = head;
+
+    while (current != NULL)
+    {
+        Book *temp = current;
+        current = current->next;
+        free(temp);
+    }
+
+    head = NULL;
 }
 
 /* Library menu */
@@ -268,10 +494,12 @@ void library_menu(void)
 
         printf("1. Add Book\n");
         printf("2. Display All Books\n");
-        printf("3. Search Book\n");
-        printf("4. Update Book\n");
-        printf("5. Delete Book\n");
-        printf("6. Issue Book\n");
+        printf("3. Search Book by ID\n");
+        printf("4. Search Book by Title\n");
+        printf("5. Update Book\n");
+        printf("6. Delete Book\n");
+        printf("7. Issue Book\n");
+        printf("8. Return Book\n");
         printf("0. Back to Main Menu\n");
 
         if (!safe_read_int("\nEnter choice: ", &choice))
@@ -282,14 +510,43 @@ void library_menu(void)
 
         switch (choice)
         {
-            case 1: library_add_book(); break;
-            case 2: library_display_books(); break;
-            case 3: library_search_book(); break;
-            case 4: library_update_book(); break;
-            case 5: library_delete_book(); break;
-            case 6: library_issue_book(); break;
-            case 0: break;
-            default: printf("Invalid choice!\n");
+            case 1:
+                library_add_book();
+                break;
+
+            case 2:
+                library_display_books();
+                break;
+
+            case 3:
+                library_search_book();
+                break;
+
+            case 4:
+                library_search_by_title();
+                break;
+
+            case 5:
+                library_update_book();
+                break;
+
+            case 6:
+                library_delete_book();
+                break;
+
+            case 7:
+                library_issue_book();
+                break;
+
+            case 8:
+                library_return_book();
+                break;
+
+            case 0:
+                break;
+
+            default:
+                printf("Invalid choice!\n");
         }
 
         if (choice != 0)

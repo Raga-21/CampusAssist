@@ -26,5 +26,6 @@ void student_sort_by_department(void);
 void student_sort_by_gpa(void);
 void student_load_data(void);
 void student_save_data(void);
+bool student_exists(int studentID);
 
 #endif
