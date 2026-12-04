@@ -4,12 +4,81 @@
 #include "student.h"
 
 static Complaint *complaintHead = NULL;
+static int complaintsLoaded = 0;
+void load_complaints(void)
+{
+    if (complaintsLoaded)
+        return;
+
+    complaintsLoaded = 1;
+    FILE *fp = fopen("data/complaints.dat", "rb");
+
+    if (fp == NULL)
+    {
+        return;
+    }
+
+    int count;
+
+    if (fread(&count, sizeof(int), 1, fp) != 1 ||
+        count < 0 || count > 10000)
+    {
+        fclose(fp);
+        return;
+    }
+
+    for (int i = 0; i < count; i++)
+    {
+        ComplaintFileRecord record;
+
+        if (fread(&record, sizeof(ComplaintFileRecord), 1, fp) != 1)
+            break;
+
+        Complaint *newComplaint = malloc(sizeof(Complaint));
+
+        if (newComplaint == NULL)
+            break;
+
+        newComplaint->complaintID = record.complaintID;
+        newComplaint->studentID = record.studentID;
+        strcpy(newComplaint->description, record.description);
+        newComplaint->status = record.status;
+        newComplaint->priority = record.priority;
+        newComplaint->arrivalSequence = record.arrivalSequence;
+        newComplaint->next = NULL;
+
+        if (head == NULL)
+        {
+            head = newComplaint;
+        }
+        else
+        {
+            Complaint *temp = head;
+
+            while (temp->next != NULL)
+                temp = temp->next;
+
+            temp->next = newComplaint;
+        }
+    }
+
+    fclose(fp);
+}
 static int nextComplaintID = 1;
 static long arrivalCounter = 0;
+static int complaintsLoaded = 0;
 
 /* Find a complaint using its ID */
 static Complaint *find_complaint(int id)
+{typedef struct
 {
+    int complaintID;
+    int studentID;
+    char description[MAX_DESC_LEN];
+    int status;
+    int priority;
+    long arrivalSequence;
+} ComplaintFileRecord;
     Complaint *current = complaintHead;
 
     while (current != NULL)
@@ -22,6 +91,16 @@ static Complaint *find_complaint(int id)
 
     return NULL;
 }
+/* Structure used to save complaint data */
+typedef struct
+{
+    int complaintID;
+    int studentID;
+    char description[MAX_DESC_LEN];
+    int status;
+    int priority;
+    long arrivalSequence;
+} ComplaintFileRecord;
 
 /* Display priority as text */
 static void display_priority(ComplaintPriority priority)
@@ -83,8 +162,10 @@ static void display_complaint(Complaint *complaint)
     printf("\n-----------------------------\n");
 }
 
+    wh
 /* Register a new complaint */
 void complaint_register(void)
+
 {
     Complaint *newComplaint = malloc(sizeof(Complaint));
 
@@ -144,8 +225,7 @@ void complaint_register(void)
     }
 
     int priority;
-
-    while (1)
+ile (1)
     {
         printf("\n1. Low\n");
         printf("2. Medium\n");
@@ -184,6 +264,7 @@ void complaint_register(void)
 
     printf("\nComplaint registered successfully!\n");
     printf("Complaint ID: %d\n", newComplaint->complaintID);
+    save_complaints();
 }
 
 /* Display all complaints */
@@ -312,6 +393,7 @@ void complaint_update_status(void)
     }
 
     current->status = newStatus;
+    save_complaints();
 
     printf("Complaint status updated successfully!\n");
 }
@@ -335,8 +417,8 @@ void complaint_process_next(void)
                 selected = current;
             }
         }
-
         current = current->next;
+        save_complaints();
     }
 
     if (selected == NULL)
@@ -354,6 +436,7 @@ void complaint_process_next(void)
 /* Complaint management menu */
 void complaint_menu(void)
 {
+    load_complaints();
     int choice;
 
     do
@@ -422,4 +505,45 @@ void complaint_free_all(void)
     }
 
     complaintHead = NULL;
+}void save_complaints(void)
+{
+    FILE *fp = fopen("data/complaints.dat", "wb");
+
+    if (fp == NULL)
+    {
+        printf("Error saving complaints!\n");
+        return;
+    }
+
+    int count = 0;
+    Complaint *current = head;
+
+    while (current != NULL)
+    {
+        count++;
+        current = current->next;
+    }
+
+    fwrite(&count, sizeof(int), 1, fp);
+
+    current = head;
+
+    while (current != NULL)
+    {
+        ComplaintFileRecord record;
+
+        record.complaintID = current->complaintID;
+        record.studentID = current->studentID;
+        strcpy(record.description, current->description);
+        record.status = current->status;
+        record.priority = current->priority;
+        record.arrivalSequence = current->arrivalSequence;
+
+        fwrite(&record, sizeof(ComplaintFileRecord), 1, fp);
+
+        current = current->next;
+    }
+
+    fclose(fp);
+    printf("Complaints saved successfully!\n");
 }
