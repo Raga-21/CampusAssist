@@ -31,5 +31,6 @@ void complaint_display_all(void);
 void complaint_search(void);
 void complaint_update_status(void);
 void complaint_process_next(void);
+void complaint_free_all(void);
 
 #endif

@@ -14,7 +14,6 @@
 #define MAX_AUTHOR_LEN 64
 #define MAX_DESC_LEN 256
 #define DATE_STR_LEN 16
-
 #define MAX_BORROW_LIMIT 3
 #define MIN_GPA 0.0f
 #define MAX_GPA 10.0f
