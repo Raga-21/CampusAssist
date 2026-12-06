@@ -1,7 +1,20 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include "common.h"
 #include "complaint.h"
 #include "utils.h"
 #include "student.h"
+
+typedef struct
+{
+    int complaintID;
+    int studentID;
+    char description[MAX_DESC_LEN];
+    int status;
+    int priority;
+    long arrivalSequence;
+} ComplaintFileRecord;
 
 static Complaint *complaintHead = NULL;
 static int complaintsLoaded = 0;
@@ -47,38 +60,30 @@ void load_complaints(void)
         newComplaint->arrivalSequence = record.arrivalSequence;
         newComplaint->next = NULL;
 
-        if (head == NULL)
-        {
-            head = newComplaint;
-        }
-        else
-        {
-            Complaint *temp = head;
+     if (complaintHead == NULL)
+{
+    complaintHead = newComplaint;
+}
+else
+{
+    Complaint *temp = complaintHead;
 
-            while (temp->next != NULL)
-                temp = temp->next;
+    while (temp->next != NULL)
+        temp = temp->next;
 
-            temp->next = newComplaint;
-        }
+    temp->next = newComplaint;
+}
     }
 
     fclose(fp);
 }
 static int nextComplaintID = 1;
 static long arrivalCounter = 0;
-static int complaintsLoaded = 0;
+
 
 /* Find a complaint using its ID */
 static Complaint *find_complaint(int id)
-{typedef struct
 {
-    int complaintID;
-    int studentID;
-    char description[MAX_DESC_LEN];
-    int status;
-    int priority;
-    long arrivalSequence;
-} ComplaintFileRecord;
     Complaint *current = complaintHead;
 
     while (current != NULL)
@@ -92,16 +97,6 @@ static Complaint *find_complaint(int id)
     return NULL;
 }
 /* Structure used to save complaint data */
-typedef struct
-{
-    int complaintID;
-    int studentID;
-    char description[MAX_DESC_LEN];
-    int status;
-    int priority;
-    long arrivalSequence;
-} ComplaintFileRecord;
-
 /* Display priority as text */
 static void display_priority(ComplaintPriority priority)
 {
@@ -162,7 +157,6 @@ static void display_complaint(Complaint *complaint)
     printf("\n-----------------------------\n");
 }
 
-    wh
 /* Register a new complaint */
 void complaint_register(void)
 
@@ -225,7 +219,7 @@ void complaint_register(void)
     }
 
     int priority;
-ile (1)
+    while(1)
     {
         printf("\n1. Low\n");
         printf("2. Medium\n");
@@ -503,20 +497,21 @@ void complaint_free_all(void)
         current = current->next;
         free(temp);
     }
-
+    
     complaintHead = NULL;
-}void save_complaints(void)
+}
+void save_complaints(void)
 {
     FILE *fp = fopen("data/complaints.dat", "wb");
 
     if (fp == NULL)
     {
         printf("Error saving complaints!\n");
-        return;
+                  return;
     }
 
     int count = 0;
-    Complaint *current = head;
+    Complaint *current = complaintHead;
 
     while (current != NULL)
     {
@@ -526,7 +521,7 @@ void complaint_free_all(void)
 
     fwrite(&count, sizeof(int), 1, fp);
 
-    current = head;
+   current = complaintHead;
 
     while (current != NULL)
     {
