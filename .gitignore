@@ -53,3 +53,11 @@ dkms.conf
 
 # debug information files
 *.dwo
+# Runtime data
+data/books.txt
+data/borrowings.txt
+data/reservations.txt
+data/complaints.dat
+
+# Backup files
+data/*_backup.txt

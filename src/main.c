@@ -8,8 +8,11 @@
 
 int main(void)
 {
-    int choice;
+    int choice=-1;
+
     student_load_data();
+    library_load_data();
+    reservation_init();
 
     do
     {
@@ -44,9 +47,9 @@ int main(void)
                 reservation_menu();
                 break;
 
-            case 4:
-                complaint_menu();
-                break;
+             case 4:
+                 complaint_menu();
+                 break;
 
             case 0:
                 printf("\nThank you for using CampusAssist!\n");
@@ -58,5 +61,9 @@ int main(void)
 
     } while (choice != 0);
 
-    return 0;
+    reservation_free_all();
+library_free_all();
+complaint_free_all();
+
+return 0;
 }

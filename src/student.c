@@ -1,5 +1,6 @@
 #include "student.h"
 #include "utils.h"
+#include <math.h>
 
 static Student *root = NULL;
 
@@ -99,6 +100,12 @@ static Student *find_student(Student *node, int id)
         return find_student(node->left, id);
 
     return find_student(node->right, id);
+}
+
+/* Check whether a student ID exists */
+bool student_exists(int studentID)
+{
+    return find_student(root, studentID) != NULL;
 }
 
 /* Display records in ascending ID order */
@@ -348,6 +355,116 @@ void student_search(void)
     printf("Department: %s\n", student->department);
     printf("GPA: %.2f\n", student->GPA);
 }
+/* Compare two names without considering uppercase/lowercase */
+static int names_equal_ignore_case(const char *a, const char *b)
+{
+    while (*a && *b)
+    {
+        if (tolower((unsigned char)*a) !=
+            tolower((unsigned char)*b))
+            return 0;
+
+        a++;
+        b++;
+    }
+
+    return *a == '\0' && *b == '\0';
+}
+
+/* Search the AVL tree by name */
+static void search_name_recursive(Student *node, const char *name, int *found)
+{
+    if (node == NULL)
+        return;
+
+    search_name_recursive(node->left, name, found);
+
+    if (names_equal_ignore_case(node->name, name))
+    {
+        printf("%d | %s | %s | %.2f\n",
+               node->studentID,
+               node->name,
+               node->department,
+               node->GPA);
+
+        *found = 1;
+    }
+
+    search_name_recursive(node->right, name, found);
+}
+
+/* Search AVL tree by department */
+static void search_department_recursive(Student *node,
+                                        const char *department,
+                                        int *found)
+{
+    if (node == NULL)
+        return;
+
+    search_department_recursive(node->left, department, found);
+
+    if (strcmp(node->department, department) == 0)
+    {
+        printf("%d | %s | %s | %.2f\n",
+               node->studentID,
+               node->name,
+               node->department,
+               node->GPA);
+
+        *found = 1;
+    }
+
+    search_department_recursive(node->right, department, found);
+}
+
+void student_search_by_name(void)
+{
+    char name[MAX_NAME_LEN];
+    int found = 0;
+
+    if (!safe_read_string("Enter student name: ", name, sizeof(name)))
+        return;
+
+    printf("\n--- Search Results ---\n");
+
+    search_name_recursive(root, name, &found);
+
+    if (!found)
+        printf("\nNo student found with that name!\n");
+}
+
+void student_search_by_department(void)
+{
+    char department[MAX_DEPT_LEN];
+    int found = 0;
+
+    const char *departments[] = {
+        "CSE", "ECE", "EEE", "ME", "CE", "AIML", "ISE"
+    };
+
+    printf("\n--- Available Departments ---\n");
+
+    for (int i = 0; i < 7; i++)
+        printf("%d. %s\n", i + 1, departments[i]);
+
+    int choice;
+
+    if (!safe_read_int("Select department (1-7): ", &choice) ||
+        choice < 1 || choice > 7)
+    {
+        printf("Invalid department choice!\n");
+        return;
+    }
+
+    strcpy(department, departments[choice - 1]);
+
+    printf("\n--- Students in %s ---\n", department);
+
+    search_department_recursive(root, department, &found);
+
+    if (!found)
+        printf("No students found in this department!\n");
+}
 
 /* Update student */
 void student_update(void)
@@ -481,75 +598,160 @@ static void sort_by_name(Student *node, Student **array, int *index)
     array[(*index)++] = node;
     sort_by_name(node->right, array, index);
 }
+/* Count total students in AVL tree */
+static int count_students(Student *node)
+{
+    if (node == NULL)
+        return 0;
+
+    return 1 + count_students(node->left)
+             + count_students(node->right);
+}
 
 void student_sort_by_name(void)
 {
-    int count = 0;
-    Student *array[1000];
+    int count = count_students(root);
 
-    sort_by_name(root, array, &count);
+    if (count == 0)
+    {
+        printf("\nNo students available!\n");
+        return;
+    }
+
+    Student **array = malloc(count * sizeof(Student *));
+
+    if (array == NULL)
+    {
+        printf("\nMemory allocation failed!\n");
+        return;
+    }
+
+    int index = 0;
+    sort_by_name(root, array, &index);
 
     for (int i = 0; i < count; i++)
+    {
         for (int j = i + 1; j < count; j++)
+        {
             if (strcmp(array[i]->name, array[j]->name) > 0)
             {
                 Student *temp = array[i];
                 array[i] = array[j];
                 array[j] = temp;
             }
+        }
+    }
+
+    printf("\n--- Students Sorted by Name ---\n");
 
     for (int i = 0; i < count; i++)
+    {
         printf("%d | %s | %s | %.2f\n",
-               array[i]->studentID, array[i]->name,
-               array[i]->department, array[i]->GPA);
-}
+               array[i]->studentID,
+               array[i]->name,
+               array[i]->department,
+               array[i]->GPA);
+    }
 
+    free(array);
+}
 /* Sorting by department */
 void student_sort_by_department(void)
 {
-    int count = 0;
-    Student *array[1000];
+    int count = count_students(root);
 
-    sort_by_name(root, array, &count);
+    if (count == 0)
+    {
+        printf("\nNo students available!\n");
+        return;
+    }
+
+    Student **array = malloc(count * sizeof(Student *));
+
+    if (array == NULL)
+    {
+        printf("\nMemory allocation failed!\n");
+        return;
+    }
+
+    int index = 0;
+    sort_by_name(root, array, &index);
 
     for (int i = 0; i < count; i++)
+    {
         for (int j = i + 1; j < count; j++)
+        {
             if (strcmp(array[i]->department, array[j]->department) > 0)
             {
                 Student *temp = array[i];
                 array[i] = array[j];
                 array[j] = temp;
             }
+        }
+    }
+
+    printf("\n--- Students Sorted by Department ---\n");
 
     for (int i = 0; i < count; i++)
+    {
         printf("%d | %s | %s | %.2f\n",
-               array[i]->studentID, array[i]->name,
-               array[i]->department, array[i]->GPA);
-}
+               array[i]->studentID,
+               array[i]->name,
+               array[i]->department,
+               array[i]->GPA);
+    }
 
+    free(array);
+}
 /* Sorting by GPA */
 void student_sort_by_gpa(void)
 {
-    int count = 0;
-    Student *array[1000];
+    int count = count_students(root);
 
-    sort_by_name(root, array, &count);
+    if (count == 0)
+    {
+        printf("\nNo students available!\n");
+        return;
+    }
 
+    Student **array = malloc(count * sizeof(Student *));
+
+    if (array == NULL)
+    {
+        printf("\nMemory allocation failed!\n");
+        return;
+    }
+
+    int index = 0;
+    sort_by_name(root, array, &index);
+
+    /* Sort by GPA: highest to lowest */
     for (int i = 0; i < count; i++)
+    {
         for (int j = i + 1; j < count; j++)
+        {
             if (array[i]->GPA < array[j]->GPA)
             {
                 Student *temp = array[i];
                 array[i] = array[j];
                 array[j] = temp;
             }
+        }
+    }
+
+    printf("\n--- Students Sorted by GPA (Highest First) ---\n");
 
     for (int i = 0; i < count; i++)
+    {
         printf("%d | %s | %s | %.2f\n",
-               array[i]->studentID, array[i]->name,
-               array[i]->department, array[i]->GPA);
-}
+               array[i]->studentID,
+               array[i]->name,
+               array[i]->department,
+               array[i]->GPA);
+    }
 
+    free(array);
+}
 /* Student menu */
 void student_menu(void)
 {
@@ -567,6 +769,8 @@ void student_menu(void)
         printf("6. Sort by Name\n");
         printf("7. Sort by Department\n");
         printf("8. Sort by GPA\n");
+        printf("9. Search Student by Name\n");
+        printf("10. Search Student by Department\n");
         printf("0. Back to Main Menu\n");
 
         if (!safe_read_int("\nEnter choice: ", &choice))
@@ -585,6 +789,8 @@ void student_menu(void)
             case 6: student_sort_by_name(); break;
             case 7: student_sort_by_department(); break;
             case 8: student_sort_by_gpa(); break;
+            case 9: student_search_by_name(); break;
+            case 10: student_search_by_department(); break;
             case 0: break;
             default: printf("Invalid choice!\n");
         }
@@ -629,7 +835,6 @@ void student_save_data(void)
 
     fclose(file);
 }
-
 void student_load_data(void)
 {
     FILE *file = fopen("data/students.txt", "r");
@@ -637,15 +842,36 @@ void student_load_data(void)
     if (file == NULL)
         return;
 
+    char line[256];
     int id;
+    int consumed;
     char name[MAX_NAME_LEN];
     char department[MAX_DEPT_LEN];
     float gpa;
 
-    while (fscanf(file, "%d|%63[^|]|%31[^|]|%f",
-                  &id, name, department, &gpa) == 4)
+    while (fgets(line, sizeof(line), file) != NULL)
     {
-        if (id <= 0 || gpa < MIN_GPA || gpa > MAX_GPA)
+        consumed = 0;
+
+        if (sscanf(line, "%d|%63[^|]|%31[^|]|%f%n",
+                   &id, name, department, &gpa, &consumed) != 4)
+            continue;
+
+        char *remaining = line + consumed;
+
+        while (isspace((unsigned char)*remaining))
+            remaining++;
+
+        if (*remaining != '\0')
+            continue;
+
+        if (id <= 0 || name[0] == '\0' ||
+            department[0] == '\0' ||
+            !isfinite(gpa) ||
+            gpa < MIN_GPA || gpa > MAX_GPA)
+            continue;
+
+        if (find_student(root, id) != NULL)
             continue;
 
         Student *new_student = malloc(sizeof(Student));
