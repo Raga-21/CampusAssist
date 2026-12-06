@@ -8,7 +8,7 @@
 
 int main(void)
 {
-    int choice;
+    int choice=-1;
 
     student_load_data();
     library_load_data();
