@@ -58,5 +58,10 @@ int main(void)
 
     } while (choice != 0);
 
+
+    
+    save_complaints();
+    complaint_free_all();
+
     return 0;
 }

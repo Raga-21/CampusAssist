@@ -100,6 +100,10 @@ static Student *find_student(Student *node, int id)
 
     return find_student(node->right, id);
 }
+bool student_exists(int id)
+{
+    return find_student(root, id) != NULL;
+}
 
 /* Display records in ascending ID order */
 static void display_inorder(Student *node)
